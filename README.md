@@ -1,4 +1,5 @@
 # order-tracker
+A simple application for tracking orders and their statuses.
 
 ## Project Description
 Order Tracker is a simple application designed to help users manage and track their orders. It allows users to view order information and check the current status of each order.
