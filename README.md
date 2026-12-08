@@ -1,35 +1,31 @@
-# order-tracker
-A simple application for tracking orders and their statuses.
+# Order Tracker
 
-## Project Description
-Order Tracker is a simple application designed to help users manage and track their orders. It allows users to view order information and check the current status of each order.
+A Python, Streamlit, and SQLite application for tracking customer orders, suppliers, carriers, and delivery statuses.
 
-## Main Features
-- Add new orders
-- View all orders
-- Search for orders by ID
-- Update order status
-- View order details
+## Planned Features
+- **Dashboard**: Summary metrics (total orders, pending, processing, delivered, customers, suppliers) and recent orders table.
+- **Orders**: Full CRUD (add, view, edit, soft-delete with confirmation), text search, combined filters, and status history log.
+- **Customers, Suppliers, Carriers**: Manage linked entities with contact details and addresses.
+- **Deleted Orders**: Preserve deleted order IDs and records in an archive tab.
+- **Settings**: Light/dark theme preference.
 
-## Stored Data
-The application will store:
-- Order ID
-- Product name
-- Customer name
-- Order date
-- Order status
-- Price
+## Database Schema
+- `customers` (`customer_id` PK, `name`, `email`, `phone`, `address`)
+- `suppliers` (`supplier_id` PK, `name`, `contact_name`, `email`, `phone`, `address`)
+- `carriers` (`carrier_id` PK, `name`, `phone`, `tracking_url`)
+- `orders` (`order_id` PK, `item_name`, `quantity`, `unit_price`, `order_date`, `expected_delivery_date`, `status`, `customer_id` FK, `supplier_id` FK, `carrier_id` FK, `is_deleted`, `deleted_at`)
+- `order_status_history` (`history_id` PK, `order_id` FK, `old_status`, `new_status`, `changed_at`, `note`)
 
-## Order Statuses
-- Pending
-- Processing
-- Shipped
-- Delivered
-- Cancelled
-
-## Technologies
-- Python
-- CSV or SQLite database
-
-## Project Goal
-The goal of this project is to create a simple and convenient system for managing orders and tracking their progress.
+## Setup and Run
+1. Install dependencies:
+   ```bash
+   pip install -r requirements.txt
+   ```
+2. Populate sample data (run once for a new database):
+   ```bash
+   python seed_data.py
+   ```
+3. Run the Streamlit app:
+   ```bash
+   streamlit run app.py
+   ```
