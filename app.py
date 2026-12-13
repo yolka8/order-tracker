@@ -31,10 +31,84 @@ if "db_path" not in st.session_state:
 db_path = st.session_state.db_path
 init_db(db_path)
 
+# Clean, high-contrast theme styling with explicit button & input colors
+if st.session_state.theme_mode == "Ocean Light":
+    st.markdown(
+        """
+        <style>
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+            background-color: #f0f7ff !important;
+            color: #0f172a !important;
+        }
+        section[data-testid="stSidebar"] {
+            background-color: #dbeafe !important;
+            color: #0f172a !important;
+        }
+        .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label,
+        section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] label,
+        [data-testid="stMetricValue"], [data-testid="stMetricLabel"] {
+            color: #0f172a !important;
+        }
+        .stButton > button, .stFormSubmitButton > button {
+            background-color: #0284c7 !important;
+            color: #ffffff !important;
+            border: 1px solid #0369a1 !important;
+            border-radius: 6px !important;
+        }
+        .stButton > button:hover, .stFormSubmitButton > button:hover {
+            background-color: #0369a1 !important;
+            color: #ffffff !important;
+        }
+        div[data-baseweb="input"] > div, div[data-baseweb="select"] > div, textarea {
+            background-color: #ffffff !important;
+            color: #0f172a !important;
+            border: 1px solid #93c5fd !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+elif st.session_state.theme_mode == "Midnight Dark":
+    st.markdown(
+        """
+        <style>
+        .stApp, [data-testid="stAppViewContainer"], [data-testid="stHeader"] {
+            background-color: #0b1120 !important;
+            color: #e2e8f0 !important;
+        }
+        section[data-testid="stSidebar"] {
+            background-color: #132038 !important;
+            color: #e2e8f0 !important;
+        }
+        .stApp h1, .stApp h2, .stApp h3, .stApp p, .stApp label,
+        section[data-testid="stSidebar"] p, section[data-testid="stSidebar"] label,
+        [data-testid="stMetricValue"], [data-testid="stMetricLabel"] {
+            color: #e2e8f0 !important;
+        }
+        .stButton > button, .stFormSubmitButton > button {
+            background-color: #0284c7 !important;
+            color: #ffffff !important;
+            border: 1px solid #38bdf8 !important;
+            border-radius: 6px !important;
+        }
+        .stButton > button:hover, .stFormSubmitButton > button:hover {
+            background-color: #0ea5e9 !important;
+            color: #0f172a !important;
+        }
+        div[data-baseweb="input"] > div, div[data-baseweb="select"] > div, textarea {
+            background-color: #1e293b !important;
+            color: #f8fafc !important;
+            border: 1px solid #334155 !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
 st.sidebar.title("📦 Order Tracker")
 page = st.sidebar.radio(
     "Navigation",
-    ["Dashboard", "Orders", "Customers", "Suppliers", "Carriers", "Deleted Orders"],
+    ["Dashboard", "Orders", "Customers", "Suppliers", "Carriers", "Deleted Orders", "Settings"],
 )
 st.sidebar.caption(f"Database: `{db_path}`")
 
@@ -430,3 +504,26 @@ elif page == "Deleted Orders":
         st.info("No deleted orders.")
 
 
+# ==================== SETTINGS ====================
+elif page == "Settings":
+    st.title("Settings")
+    modes = ["Ocean Light", "Midnight Dark", "Default (Streamlit)"]
+    theme_choice = st.radio(
+        "Theme Mode",
+        modes,
+        index=modes.index(st.session_state.theme_mode),
+    )
+    if theme_choice != st.session_state.theme_mode:
+        st.session_state.theme_mode = theme_choice
+        st.rerun()
+
+    st.subheader("Database Configuration (for testing)")
+    new_db = st.text_input("SQLite Database Filename", value=st.session_state.db_path)
+    if st.button("Switch Database"):
+        if new_db and new_db.strip():
+            st.session_state.db_path = new_db.strip()
+            init_db(st.session_state.db_path)
+            st.success(f"Switched to database: {st.session_state.db_path}")
+            st.rerun()
+        else:
+            st.error("Database filename cannot be blank.")

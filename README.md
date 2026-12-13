@@ -2,19 +2,12 @@
 
 A Python, Streamlit, and SQLite application for tracking customer orders, suppliers, carriers, and delivery statuses.
 
-## Planned Features
-- **Dashboard**: Summary metrics (total orders, pending, processing, delivered, customers, suppliers) and recent orders table.
-- **Orders**: Full CRUD (add, view, edit, soft-delete with confirmation), text search, combined filters, and status history log.
-- **Customers, Suppliers, Carriers**: Manage linked entities with contact details and addresses.
-- **Deleted Orders**: Preserve deleted order IDs and records in an archive tab.
-- **Settings**: Light/dark theme preference.
-
-## Database Schema
-- `customers` (`customer_id` PK, `name`, `email`, `phone`, `address`)
-- `suppliers` (`supplier_id` PK, `name`, `contact_name`, `email`, `phone`, `address`)
-- `carriers` (`carrier_id` PK, `name`, `phone`, `tracking_url`)
-- `orders` (`order_id` PK, `item_name`, `quantity`, `unit_price`, `order_date`, `expected_delivery_date`, `status`, `customer_id` FK, `supplier_id` FK, `carrier_id` FK, `is_deleted`, `deleted_at`)
-- `order_status_history` (`history_id` PK, `order_id` FK, `old_status`, `new_status`, `changed_at`, `note`)
+## Features
+- **Dashboard**: Summary metrics (total orders, pending, processing, delivered, customers, suppliers, total value, average order value), status breakdown chart, and recent orders table.
+- **Orders**: Add, view, edit, and soft-delete orders (with confirmation); text search; combined status and customer filters; delivery status history log; calendar date inputs.
+- **Customers, Suppliers, Carriers**: View and add linked records with contact information and addresses.
+- **Deleted Orders**: Archive of soft-deleted orders preserving original IDs with restore option.
+- **Settings**: Light/Dark theme toggle and database path switcher for testing.
 
 ## Setup and Run
 1. Install dependencies:
