@@ -16,27 +16,48 @@ from db import (
     get_orders,
     get_suppliers,
     init_db,
+    restore_order,
+    soft_delete_order,
     update_order,
 )
 
 st.set_page_config(page_title="Order Tracker", page_icon="📦", layout="wide")
-db_path = DEFAULT_DB_PATH
+
+if "theme_mode" not in st.session_state:
+    st.session_state.theme_mode = "Ocean Light"
+if "db_path" not in st.session_state:
+    st.session_state.db_path = DEFAULT_DB_PATH
+
+db_path = st.session_state.db_path
 init_db(db_path)
 
 st.sidebar.title("📦 Order Tracker")
-page = st.sidebar.radio("Navigation", ["Dashboard", "Orders"])
+page = st.sidebar.radio(
+    "Navigation",
+    ["Dashboard", "Orders", "Customers", "Suppliers", "Carriers", "Deleted Orders"],
+)
+st.sidebar.caption(f"Database: `{db_path}`")
 
 
 def format_orders_df(orders_list: list[dict]) -> pd.DataFrame:
     df = pd.DataFrame(orders_list)
     cols = [
-        "order_id", "item_name", "quantity", "unit_price", "total_price",
-        "customer_name", "supplier_name", "carrier_name",
-        "order_date", "expected_delivery_date", "status",
+        "order_id",
+        "item_name",
+        "quantity",
+        "unit_price",
+        "total_price",
+        "customer_name",
+        "supplier_name",
+        "carrier_name",
+        "order_date",
+        "expected_delivery_date",
+        "status",
     ]
     return df[[c for c in cols if c in df.columns]]
 
 
+# ==================== DASHBOARD ====================
 if page == "Dashboard":
     st.title("Order Tracker Dashboard")
     st.info("Summary metrics below reflect **all active (non-deleted) orders** in the database.")
@@ -61,7 +82,10 @@ if page == "Dashboard":
 
     st.subheader("Orders by Status (Count)")
     chart_df = pd.DataFrame(
-        {"Status": list(stats["status_counts"].keys()), "Order Count": list(stats["status_counts"].values())}
+        {
+            "Status": list(stats["status_counts"].keys()),
+            "Order Count": list(stats["status_counts"].values()),
+        }
     ).set_index("Status")
     st.bar_chart(chart_df)
 
@@ -71,8 +95,11 @@ if page == "Dashboard":
     else:
         st.info("No active orders in the database yet.")
 
+
+# ==================== ORDERS ====================
 elif page == "Orders":
     st.title("Orders Management")
+
     customers = get_customers(db_path=db_path)
     suppliers = get_suppliers(db_path=db_path)
     carriers = get_carriers(db_path=db_path)
@@ -86,12 +113,13 @@ elif page == "Orders":
     for c in customers:
         customer_options[f"{c['name']} (#{c['customer_id']})"] = c["customer_id"]
     selected_cust_label = f3.selectbox("Filter by Customer", list(customer_options.keys()))
+    selected_cust_id = customer_options[selected_cust_label]
 
     filtered_orders = get_orders(
         include_deleted=False,
         search_text=search_text,
         status_filter=status_filter,
-        customer_id=customer_options[selected_cust_label],
+        customer_id=selected_cust_id,
         db_path=db_path,
     )
     all_active_count = len(get_orders(include_deleted=False, db_path=db_path))
@@ -109,7 +137,10 @@ elif page == "Orders":
     if filtered_orders:
         st.dataframe(format_orders_df(filtered_orders), use_container_width=True, hide_index=True)
         chart_df = pd.DataFrame(
-            {"Status": list(filtered_stats["status_totals"].keys()), "Total Value (USD)": list(filtered_stats["status_totals"].values())}
+            {
+                "Status": list(filtered_stats["status_totals"].keys()),
+                "Total Value (USD)": list(filtered_stats["status_totals"].values()),
+            }
         ).set_index("Status")
         st.subheader("Filtered Order Value by Status (USD)")
         st.bar_chart(chart_df)
@@ -117,7 +148,8 @@ elif page == "Orders":
         st.warning("No orders match your search and filter criteria.")
 
     st.divider()
-    tab_add, tab_edit = st.tabs(["➕ Add Order", "✏️ Edit Order & History"])
+
+    tab_add, tab_edit, tab_delete = st.tabs(["➕ Add Order", "✏️ Edit Order & History", "🗑️ Delete Order"])
 
     with tab_add:
         with st.expander("➕ Quick Add New Customer, Supplier, or Carrier (if not in list)"):
@@ -131,7 +163,7 @@ elif page == "Orders":
                     if st.form_submit_button("Save New Customer"):
                         try:
                             cid = add_customer(qc_name, qc_email, qc_phone, qc_addr, db_path=db_path)
-                            st.success(f"Customer #{cid} ('{qc_name.strip()}') added!")
+                            st.success(f"Customer #{cid} ('{qc_name.strip()}') added! You can select them below.")
                             st.rerun()
                         except ValueError as err:
                             st.error(str(err))
@@ -145,7 +177,7 @@ elif page == "Orders":
                     if st.form_submit_button("Save New Supplier"):
                         try:
                             sid = add_supplier(qs_name, qs_contact, qs_email, qs_phone, qs_addr, db_path=db_path)
-                            st.success(f"Supplier #{sid} ('{qs_name.strip()}') added!")
+                            st.success(f"Supplier #{sid} ('{qs_name.strip()}') added! You can select them below.")
                             st.rerun()
                         except ValueError as err:
                             st.error(str(err))
@@ -157,13 +189,13 @@ elif page == "Orders":
                     if st.form_submit_button("Save New Carrier"):
                         try:
                             crid = add_carrier(qcr_name, qcr_phone, qcr_url, db_path=db_path)
-                            st.success(f"Carrier #{crid} ('{qcr_name.strip()}') added!")
+                            st.success(f"Carrier #{crid} ('{qcr_name.strip()}') added! You can select them below.")
                             st.rerun()
                         except ValueError as err:
                             st.error(str(err))
 
         if not customers or not suppliers:
-            st.warning("Please add at least one Customer and one Supplier above before creating an order.")
+            st.warning("Please add at least one Customer and one Supplier above (or in the sidebar tabs) before creating an order.")
         else:
             with st.form("add_order_form", clear_on_submit=True):
                 col_a, col_b, col_c = st.columns(3)
@@ -187,7 +219,8 @@ elif page == "Orders":
                 expected_date_val = col_h.date_input("Expected Delivery Date", value=date.today())
                 status_val = col_i.selectbox("Status *", list(ALLOWED_STATUSES))
 
-                if st.form_submit_button("Add Order"):
+                submitted = st.form_submit_button("Add Order")
+                if submitted:
                     try:
                         new_id = add_order(
                             item_name=item_name,
@@ -226,6 +259,7 @@ elif page == "Orders":
             cust_keys = list(cust_map.keys())
             supp_keys = list(supp_map.keys())
             carr_keys = list(carr_map.keys())
+
             cust_idx = next((i for i, k in enumerate(cust_keys) if cust_map[k] == selected_order["customer_id"]), 0)
             supp_idx = next((i for i, k in enumerate(supp_keys) if supp_map[k] == selected_order["supplier_id"]), 0)
             carr_idx = next((i for i, k in enumerate(carr_keys) if carr_map[k] == selected_order["carrier_id"]), 0)
@@ -234,7 +268,9 @@ elif page == "Orders":
                 col_a, col_b, col_c = st.columns(3)
                 e_item = col_a.text_input("Item Name *", value=selected_order["item_name"])
                 e_qty = col_b.number_input("Quantity *", min_value=0, step=1, value=int(selected_order["quantity"]))
-                e_price = col_c.number_input("Unit Price (USD) *", min_value=0.0, step=1.0, value=float(selected_order["unit_price"]))
+                e_price = col_c.number_input(
+                    "Unit Price (USD) *", min_value=0.0, step=1.0, value=float(selected_order["unit_price"])
+                )
 
                 col_d, col_e, col_f = st.columns(3)
                 e_cust = col_d.selectbox("Customer *", cust_keys, index=cust_idx)
@@ -243,9 +279,15 @@ elif page == "Orders":
 
                 col_g, col_h, col_i = st.columns(3)
                 e_odate = col_g.date_input("Order Date *", value=date.fromisoformat(selected_order["order_date"]))
-                exp_default = date.fromisoformat(selected_order["expected_delivery_date"]) if selected_order["expected_delivery_date"] else date.today()
+                exp_default = (
+                    date.fromisoformat(selected_order["expected_delivery_date"])
+                    if selected_order["expected_delivery_date"]
+                    else date.today()
+                )
                 e_edate = col_h.date_input("Expected Delivery Date", value=exp_default)
-                e_status = col_i.selectbox("Status *", list(ALLOWED_STATUSES), index=ALLOWED_STATUSES.index(selected_order["status"]))
+                e_status = col_i.selectbox(
+                    "Status *", list(ALLOWED_STATUSES), index=ALLOWED_STATUSES.index(selected_order["status"])
+                )
                 e_note = st.text_input("Status Change Note (optional)", placeholder="e.g. Handed over to courier")
 
                 if st.form_submit_button("Save Changes"):
@@ -275,3 +317,116 @@ elif page == "Orders":
                     st.dataframe(pd.DataFrame(hist), use_container_width=True, hide_index=True)
                 else:
                     st.info("No status history recorded for this order.")
+
+    with tab_delete:
+        all_active = get_orders(include_deleted=False, db_path=db_path)
+        if not all_active:
+            st.info("No active orders available to delete.")
+        else:
+            del_choices = {
+                f"#{o['order_id']} — {o['item_name']} ({o['customer_name']})": o["order_id"] for o in all_active
+            }
+            del_label = st.selectbox("Select Order to Delete", list(del_choices.keys()))
+            del_id = del_choices[del_label]
+            confirm_del = st.checkbox(f"I confirm I want to move Order #{del_id} to Deleted Orders.")
+            if st.button("Delete Order", type="primary"):
+                if not confirm_del:
+                    st.warning("Please check the confirmation box before deleting.")
+                else:
+                    try:
+                        soft_delete_order(del_id, db_path=db_path)
+                        st.success(f"Order #{del_id} moved to Deleted Orders.")
+                        st.rerun()
+                    except ValueError as err:
+                        st.error(str(err))
+
+
+# ==================== CUSTOMERS ====================
+elif page == "Customers":
+    st.title("Customers")
+    customers = get_customers(db_path=db_path)
+    if customers:
+        st.dataframe(pd.DataFrame(customers), use_container_width=True, hide_index=True)
+    else:
+        st.info("No customers yet.")
+
+    st.subheader("Add New Customer")
+    with st.form("add_customer_form", clear_on_submit=True):
+        name = st.text_input("Customer Name *")
+        email = st.text_input("Email")
+        phone = st.text_input("Phone")
+        address = st.text_input("Address")
+        if st.form_submit_button("Add Customer"):
+            try:
+                cid = add_customer(name, email, phone, address, db_path=db_path)
+                st.success(f"Customer #{cid} ('{name.strip()}') added.")
+                st.rerun()
+            except ValueError as err:
+                st.error(str(err))
+
+
+# ==================== SUPPLIERS ====================
+elif page == "Suppliers":
+    st.title("Suppliers")
+    suppliers = get_suppliers(db_path=db_path)
+    if suppliers:
+        st.dataframe(pd.DataFrame(suppliers), use_container_width=True, hide_index=True)
+    else:
+        st.info("No suppliers yet.")
+
+    st.subheader("Add New Supplier")
+    with st.form("add_supplier_form", clear_on_submit=True):
+        name = st.text_input("Supplier Name *")
+        contact_name = st.text_input("Contact Person")
+        email = st.text_input("Email")
+        phone = st.text_input("Phone")
+        address = st.text_input("Address")
+        if st.form_submit_button("Add Supplier"):
+            try:
+                sid = add_supplier(name, contact_name, email, phone, address, db_path=db_path)
+                st.success(f"Supplier #{sid} ('{name.strip()}') added.")
+                st.rerun()
+            except ValueError as err:
+                st.error(str(err))
+
+
+# ==================== CARRIERS ====================
+elif page == "Carriers":
+    st.title("Carriers")
+    carriers = get_carriers(db_path=db_path)
+    if carriers:
+        st.dataframe(pd.DataFrame(carriers), use_container_width=True, hide_index=True)
+    else:
+        st.info("No carriers yet.")
+
+    st.subheader("Add New Carrier")
+    with st.form("add_carrier_form", clear_on_submit=True):
+        name = st.text_input("Carrier Name *")
+        phone = st.text_input("Phone")
+        tracking_url = st.text_input("Tracking URL")
+        if st.form_submit_button("Add Carrier"):
+            try:
+                crid = add_carrier(name, phone, tracking_url, db_path=db_path)
+                st.success(f"Carrier #{crid} ('{name.strip()}') added.")
+                st.rerun()
+            except ValueError as err:
+                st.error(str(err))
+
+
+# ==================== DELETED ORDERS ====================
+elif page == "Deleted Orders":
+    st.title("Deleted Orders Archive")
+    st.caption("Deleted orders retain their original IDs and details here.")
+    deleted = get_orders(include_deleted=True, db_path=db_path)
+    if deleted:
+        st.dataframe(format_orders_df(deleted), use_container_width=True, hide_index=True)
+        rest_choices = {f"#{o['order_id']} — {o['item_name']}": o["order_id"] for o in deleted}
+        rest_label = st.selectbox("Select Order to Restore", list(rest_choices.keys()))
+        if st.button("Restore Order"):
+            restore_order(rest_choices[rest_label], db_path=db_path)
+            st.success(f"Order #{rest_choices[rest_label]} restored to active orders.")
+            st.rerun()
+    else:
+        st.info("No deleted orders.")
+
+
