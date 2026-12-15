@@ -2,7 +2,13 @@ import sqlite3
 from pathlib import Path
 
 DEFAULT_DB_PATH = "order_tracker.db"
-ALLOWED_STATUSES = ("Pending", "Processing", "Shipped", "Delivered")
+ALLOWED_STATUSES = (
+    "Pending",
+    "Processing",
+    "Shipped",
+    "Delivered",
+    "Cancelled",
+)
 
 
 def get_connection(db_path: str = DEFAULT_DB_PATH) -> sqlite3.Connection:
@@ -64,7 +70,9 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> None:
                 unit_price REAL NOT NULL CHECK (unit_price >= 0),
                 order_date TEXT NOT NULL,
                 expected_delivery_date TEXT,
-                status TEXT NOT NULL CHECK (status IN ('Pending', 'Processing', 'Shipped', 'Delivered')),
+                status TEXT NOT NULL CHECK (
+                    status IN ('Pending', 'Processing', 'Shipped', 'Delivered', 'Cancelled')
+                ),
                 customer_id INTEGER NOT NULL,
                 supplier_id INTEGER NOT NULL,
                 carrier_id INTEGER,
@@ -91,6 +99,41 @@ def init_db(db_path: str = DEFAULT_DB_PATH) -> None:
             """
         )
 
+        cursor.execute(
+            """
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT NOT NULL
+            );
+            """
+        )
+
+        conn.commit()
+    except sqlite3.Error:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# --- Persistent Settings ---
+
+def get_setting(key: str, default: str = "", db_path: str = DEFAULT_DB_PATH) -> str:
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute("SELECT value FROM settings WHERE key = ?;", (key,)).fetchone()
+        return row["value"] if row else default
+    finally:
+        conn.close()
+
+
+def set_setting(key: str, value: str, db_path: str = DEFAULT_DB_PATH) -> None:
+    conn = get_connection(db_path)
+    try:
+        conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            (key, value),
+        )
         conn.commit()
     except sqlite3.Error:
         conn.rollback()
@@ -279,7 +322,7 @@ def add_order(
         return order_id
     except sqlite3.Error as exc:
         conn.rollback()
-        raise ValueError(f"Database error while saving order: {exc}") from exc
+        raise ValueError(f"Database error while saving order (check linked customer/supplier/carrier): {exc}") from exc
     finally:
         conn.close()
 
@@ -396,6 +439,51 @@ def update_order(
     except sqlite3.Error as exc:
         conn.rollback()
         raise ValueError(f"Database error while updating order: {exc}") from exc
+    finally:
+        conn.close()
+
+
+def bulk_update_order_status(
+    order_ids: list[int],
+    new_status: str,
+    note: str = "Bulk status update",
+    db_path: str = DEFAULT_DB_PATH,
+) -> int:
+    """Update status for multiple selected orders and log each change."""
+    if not order_ids:
+        raise ValueError("No orders selected.")
+    if new_status not in ALLOWED_STATUSES:
+        raise ValueError(f"Status must be one of: {', '.join(ALLOWED_STATUSES)}.")
+
+    conn = get_connection(db_path)
+    updated_count = 0
+    try:
+        for oid in order_ids:
+            row = conn.execute(
+                "SELECT status FROM orders WHERE order_id = ? AND is_deleted = 0;",
+                (int(oid),),
+            ).fetchone()
+            if not row:
+                continue
+            old_status = row["status"]
+            conn.execute(
+                "UPDATE orders SET status = ? WHERE order_id = ?;",
+                (new_status, int(oid)),
+            )
+            if old_status != new_status:
+                conn.execute(
+                    """
+                    INSERT INTO order_status_history (order_id, old_status, new_status, changed_at, note)
+                    VALUES (?, ?, ?, datetime('now'), ?);
+                    """,
+                    (int(oid), old_status, new_status, note.strip() or "Bulk status update"),
+                )
+            updated_count += 1
+        conn.commit()
+        return updated_count
+    except sqlite3.Error as exc:
+        conn.rollback()
+        raise ValueError(f"Database error during bulk update: {exc}") from exc
     finally:
         conn.close()
 
