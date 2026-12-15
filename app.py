@@ -10,28 +10,32 @@ from db import (
     add_customer,
     add_order,
     add_supplier,
+    bulk_update_order_status,
     get_carriers,
     get_customers,
     get_order_history,
     get_orders,
+    get_setting,
     get_suppliers,
     init_db,
     restore_order,
+    set_setting,
     soft_delete_order,
     update_order,
 )
 
 st.set_page_config(page_title="Order Tracker", page_icon="📦", layout="wide")
 
-if "theme_mode" not in st.session_state:
-    st.session_state.theme_mode = "Ocean Light"
 if "db_path" not in st.session_state:
     st.session_state.db_path = DEFAULT_DB_PATH
 
 db_path = st.session_state.db_path
 init_db(db_path)
 
-# Clean, high-contrast theme styling with explicit button & input colors
+saved_theme = get_setting("theme_mode", "Ocean Light", db_path=db_path)
+if "theme_mode" not in st.session_state:
+    st.session_state.theme_mode = saved_theme
+
 if st.session_state.theme_mode == "Ocean Light":
     st.markdown(
         """
@@ -105,7 +109,100 @@ elif st.session_state.theme_mode == "Midnight Dark":
         unsafe_allow_html=True,
     )
 
+
+@st.dialog("➕ New Order")
+def quick_add_order_dialog() -> None:
+    with st.expander("➕ Quick Add Customer, Supplier, or Carrier"):
+        q1, q2, q3 = st.tabs(["Customer", "Supplier", "Carrier"])
+        with q1:
+            with st.form("modal_quick_cust", clear_on_submit=True):
+                qc_name = st.text_input("Customer Name *")
+                qc_email = st.text_input("Email")
+                qc_phone = st.text_input("Phone")
+                qc_addr = st.text_input("Address")
+                if st.form_submit_button("Save Customer"):
+                    try:
+                        cid = add_customer(qc_name, qc_email, qc_phone, qc_addr, db_path=db_path)
+                        st.success(f"Customer #{cid} added! Select them below.")
+                    except ValueError as err:
+                        st.error(str(err))
+        with q2:
+            with st.form("modal_quick_supp", clear_on_submit=True):
+                qs_name = st.text_input("Supplier Name *")
+                qs_contact = st.text_input("Contact Person")
+                qs_email = st.text_input("Email")
+                qs_phone = st.text_input("Phone")
+                qs_addr = st.text_input("Address")
+                if st.form_submit_button("Save Supplier"):
+                    try:
+                        sid = add_supplier(qs_name, qs_contact, qs_email, qs_phone, qs_addr, db_path=db_path)
+                        st.success(f"Supplier #{sid} added! Select them below.")
+                    except ValueError as err:
+                        st.error(str(err))
+        with q3:
+            with st.form("modal_quick_carr", clear_on_submit=True):
+                qcr_name = st.text_input("Carrier Name *")
+                qcr_phone = st.text_input("Phone")
+                qcr_url = st.text_input("Tracking URL")
+                if st.form_submit_button("Save Carrier"):
+                    try:
+                        crid = add_carrier(qcr_name, qcr_phone, qcr_url, db_path=db_path)
+                        st.success(f"Carrier #{crid} added! Select them below.")
+                    except ValueError as err:
+                        st.error(str(err))
+
+    customers = get_customers(db_path=db_path)
+    suppliers = get_suppliers(db_path=db_path)
+    carriers = get_carriers(db_path=db_path)
+
+    if not customers or not suppliers:
+        st.warning("Please add at least one Customer and one Supplier above before creating an order.")
+        return
+
+    with st.form("quick_modal_order_form", clear_on_submit=True):
+        item_name = st.text_input("Item Name *")
+        c1, c2 = st.columns(2)
+        quantity = c1.number_input("Quantity *", step=1, value=1)
+        unit_price = c2.number_input("Unit Price (USD) *", step=1.0, value=10.0)
+
+        cust_map = {f"{c['name']} (#{c['customer_id']})": c["customer_id"] for c in customers}
+        supp_map = {f"{s['name']} (#{s['supplier_id']})": s["supplier_id"] for s in suppliers}
+        carr_map = {"Unassigned": None}
+        for cr in carriers:
+            carr_map[f"{cr['name']} (#{cr['carrier_id']})"] = cr["carrier_id"]
+
+        cust_choice = st.selectbox("Customer *", list(cust_map.keys()))
+        supp_choice = st.selectbox("Supplier *", list(supp_map.keys()))
+        carr_choice = st.selectbox("Carrier", list(carr_map.keys()))
+
+        d1, d2 = st.columns(2)
+        order_date_val = d1.date_input("Order Date *", value=date.today())
+        expected_date_val = d2.date_input("Expected Delivery Date", value=date.today())
+        status_val = st.selectbox("Status *", list(ALLOWED_STATUSES))
+
+        if st.form_submit_button("Save Order"):
+            try:
+                new_id = add_order(
+                    item_name=item_name,
+                    quantity=int(quantity),
+                    unit_price=float(unit_price),
+                    order_date=order_date_val.isoformat(),
+                    expected_delivery_date=expected_date_val.isoformat(),
+                    status=status_val,
+                    customer_id=cust_map[cust_choice],
+                    supplier_id=supp_map[supp_choice],
+                    carrier_id=carr_map[carr_choice],
+                    db_path=db_path,
+                )
+                st.success(f"Order #{new_id} added!")
+                st.rerun()
+            except ValueError as err:
+                st.error(str(err))
+
+
 st.sidebar.title("📦 Order Tracker")
+if st.sidebar.button("➕ New Order", use_container_width=True):
+    quick_add_order_dialog()
 page = st.sidebar.radio(
     "Navigation",
     ["Dashboard", "Orders", "Customers", "Suppliers", "Carriers", "Deleted Orders", "Settings"],
@@ -134,6 +231,7 @@ def format_orders_df(orders_list: list[dict]) -> pd.DataFrame:
 # ==================== DASHBOARD ====================
 if page == "Dashboard":
     st.title("Order Tracker Dashboard")
+
     st.info("Summary metrics below reflect **all active (non-deleted) orders** in the database.")
 
     all_orders = get_orders(include_deleted=False, db_path=db_path)
@@ -149,10 +247,11 @@ if page == "Dashboard":
     c5.metric("Customers", len(customers))
     c6.metric("Suppliers", len(suppliers))
 
-    m1, m2 = st.columns(2)
+    m1, m2, m3 = st.columns(3)
     m1.metric("Total Order Value (USD)", f"${stats['total_value']:,.2f}")
     avg_display = f"${stats['average_value']:,.2f}" if stats["average_value"] is not None else "N/A"
     m2.metric("Average Order Value (USD)", avg_display)
+    m3.metric("Cancelled", stats["status_counts"]["Cancelled"])
 
     st.subheader("Orders by Status (Count)")
     chart_df = pd.DataFrame(
@@ -209,7 +308,29 @@ elif page == "Orders":
     s3.metric("Filtered Average Value (USD)", f_avg)
 
     if filtered_orders:
-        st.dataframe(format_orders_df(filtered_orders), use_container_width=True, hide_index=True)
+        st.caption("Tip: Select one or more rows using the checkboxes on the left to update their status in bulk.")
+        selection = st.dataframe(
+            format_orders_df(filtered_orders),
+            use_container_width=True,
+            hide_index=True,
+            on_select="rerun",
+            selection_mode="multi-row",
+        )
+        if selection and selection.selection and selection.selection.rows:
+            selected_ids = [filtered_orders[idx]["order_id"] for idx in selection.selection.rows]
+            with st.container(border=True):
+                st.write(f"**Bulk Status Update** — Selected orders: {', '.join(f'#{oid}' for oid in selected_ids)}")
+                b1, b2, b3 = st.columns([1, 2, 1])
+                bulk_status = b1.selectbox("New Status", list(ALLOWED_STATUSES), key="bulk_status_select")
+                bulk_note = b2.text_input("Status Note (optional)", placeholder="e.g. Shipped in batch", key="bulk_note_input")
+                if b3.button("Update Selected", use_container_width=True):
+                    try:
+                        cnt = bulk_update_order_status(selected_ids, bulk_status, bulk_note, db_path=db_path)
+                        st.success(f"Updated status to '{bulk_status}' for {cnt} order(s).")
+                        st.rerun()
+                    except ValueError as err:
+                        st.error(str(err))
+
         chart_df = pd.DataFrame(
             {
                 "Status": list(filtered_stats["status_totals"].keys()),
@@ -274,8 +395,8 @@ elif page == "Orders":
             with st.form("add_order_form", clear_on_submit=True):
                 col_a, col_b, col_c = st.columns(3)
                 item_name = col_a.text_input("Item Name *")
-                quantity = col_b.number_input("Quantity *", min_value=0, step=1, value=1)
-                unit_price = col_c.number_input("Unit Price (USD) *", min_value=0.0, step=1.0, value=10.0)
+                quantity = col_b.number_input("Quantity *", step=1, value=1)
+                unit_price = col_c.number_input("Unit Price (USD) *", step=1.0, value=10.0)
 
                 col_d, col_e, col_f = st.columns(3)
                 cust_map = {f"{c['name']} (#{c['customer_id']})": c["customer_id"] for c in customers}
@@ -341,9 +462,9 @@ elif page == "Orders":
             with st.form("edit_order_form"):
                 col_a, col_b, col_c = st.columns(3)
                 e_item = col_a.text_input("Item Name *", value=selected_order["item_name"])
-                e_qty = col_b.number_input("Quantity *", min_value=0, step=1, value=int(selected_order["quantity"]))
+                e_qty = col_b.number_input("Quantity *", step=1, value=int(selected_order["quantity"]))
                 e_price = col_c.number_input(
-                    "Unit Price (USD) *", min_value=0.0, step=1.0, value=float(selected_order["unit_price"])
+                    "Unit Price (USD) *", step=1.0, value=float(selected_order["unit_price"])
                 )
 
                 col_d, col_e, col_f = st.columns(3)
@@ -509,12 +630,13 @@ elif page == "Settings":
     st.title("Settings")
     modes = ["Ocean Light", "Midnight Dark", "Default (Streamlit)"]
     theme_choice = st.radio(
-        "Theme Mode",
+        "Theme Mode (saved to database)",
         modes,
-        index=modes.index(st.session_state.theme_mode),
+        index=modes.index(st.session_state.theme_mode) if st.session_state.theme_mode in modes else 0,
     )
     if theme_choice != st.session_state.theme_mode:
         st.session_state.theme_mode = theme_choice
+        set_setting("theme_mode", theme_choice, db_path=db_path)
         st.rerun()
 
     st.subheader("Database Configuration (for testing)")
@@ -523,6 +645,7 @@ elif page == "Settings":
         if new_db and new_db.strip():
             st.session_state.db_path = new_db.strip()
             init_db(st.session_state.db_path)
+            st.session_state.theme_mode = get_setting("theme_mode", "Ocean Light", db_path=st.session_state.db_path)
             st.success(f"Switched to database: {st.session_state.db_path}")
             st.rerun()
         else:
